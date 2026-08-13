@@ -89,6 +89,17 @@ export interface ProviderInfo {
   installed: boolean
 }
 
+export interface DirectoryEntry {
+  name: string
+  path: string
+}
+
+export interface DirectoryListing {
+  path: string
+  parent: string | null
+  entries: DirectoryEntry[]
+}
+
 export const api = {
   // Agent Profiles & Providers
   listProfiles: () => fetchJSON<AgentProfileInfo[]>('/agents/profiles'),
@@ -102,6 +113,8 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+  listDirectories: (path?: string) =>
+    fetchJSON<DirectoryListing>(`/filesystem/directories${path ? `?path=${encodeURIComponent(path)}` : ''}`),
 
   // Sessions
   listSessions: () => fetchJSON<Session[]>('/sessions'),

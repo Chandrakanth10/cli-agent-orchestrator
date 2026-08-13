@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useStore } from '../store'
-import { api, AgentProfileInfo, ProviderInfo } from '../api'
+import { api, AgentProfileInfo, DirectoryEntry, ProviderInfo } from '../api'
 import { Bot, Play, Trash2, ChevronRight, Terminal as TermIcon, Monitor, Package, FolderOpen, Search, Mail, Plus, LogOut, Send, FileText, X } from 'lucide-react'
 import { TerminalView } from './TerminalView'
 import { ConfirmModal } from './ConfirmModal'
@@ -18,6 +18,17 @@ const SOURCE_LABELS: Record<string, string> = {
   'kiro': 'Kiro',
   'q_cli': 'Q CLI',
   'opencode_cli': 'OpenCode',
+}
+
+type DirectoryPickerTarget = 'spawn' | 'add'
+
+interface DirectoryPickerState {
+  target: DirectoryPickerTarget
+  path: string
+  parent: string | null
+  entries: DirectoryEntry[]
+  loading: boolean
+  error: string | null
 }
 
 export function AgentPanel() {
@@ -59,6 +70,7 @@ export function AgentPanel() {
   const { showSnackbar } = useStore()
   const [outputTerminalId, setOutputTerminalId] = useState<string | null>(null)
   const [showSpawnModal, setShowSpawnModal] = useState(false)
+  const [directoryPicker, setDirectoryPicker] = useState<DirectoryPickerState | null>(null)
 
   const handleDeleteTerminal = async () => {
     if (!pendingClose) return
@@ -175,6 +187,49 @@ export function AgentPanel() {
       showSnackbar({ type: 'error', message: e.message || 'Failed to add agent' })
     }
     setAddingAgent(false)
+  }
+
+  const loadDirectories = async (path?: string, target?: DirectoryPickerTarget) => {
+    setDirectoryPicker(prev => ({
+      target: target || prev?.target || 'spawn',
+      path: path || prev?.path || '',
+      parent: prev?.parent || null,
+      entries: prev?.entries || [],
+      loading: true,
+      error: null,
+    }))
+    try {
+      const res = await api.listDirectories(path?.trim() || undefined)
+      setDirectoryPicker(prev => prev ? ({
+        ...prev,
+        path: res.path,
+        parent: res.parent,
+        entries: res.entries,
+        loading: false,
+        error: null,
+      }) : prev)
+    } catch (e: any) {
+      setDirectoryPicker(prev => prev ? ({
+        ...prev,
+        loading: false,
+        error: e.message || 'Failed to load directory',
+      }) : prev)
+    }
+  }
+
+  const openDirectoryPicker = (target: DirectoryPickerTarget, currentPath: string) => {
+    const startPath = currentPath.trim()
+    void loadDirectories(startPath || undefined, target)
+  }
+
+  const applyDirectoryPicker = () => {
+    if (!directoryPicker?.path) return
+    if (directoryPicker.target === 'spawn') {
+      setWorkingDirectory(directoryPicker.path)
+    } else {
+      setAddWorkDir(directoryPicker.path)
+    }
+    setDirectoryPicker(null)
   }
 
   // Group profiles by source
@@ -334,8 +389,15 @@ export function AgentPanel() {
                     onChange={e => setAddWorkDir(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleAddAgent()}
                     placeholder="/path/to/project (optional)"
-                    className="w-full bg-gray-900 border border-gray-700 text-gray-200 text-sm font-mono rounded-lg pl-9 pr-3 py-2 focus:border-emerald-500 focus:outline-none"
+                    className="w-full bg-gray-900 border border-gray-700 text-gray-200 text-sm font-mono rounded-lg pl-9 pr-24 py-2 focus:border-emerald-500 focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => openDirectoryPicker('add', addWorkDir)}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 px-2.5 py-1.5 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700 rounded-md transition-colors"
+                  >
+                    Browse
+                  </button>
                 </div>
               </div>
             </div>
@@ -573,8 +635,15 @@ export function AgentPanel() {
                     onChange={e => setWorkingDirectory(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleCreate()}
                     placeholder="/path/to/project (defaults to home)"
-                    className="w-full bg-gray-900 border border-gray-700 text-gray-200 text-sm font-mono rounded-lg pl-9 pr-3 py-2.5 focus:border-emerald-500 focus:outline-none"
+                    className="w-full bg-gray-900 border border-gray-700 text-gray-200 text-sm font-mono rounded-lg pl-9 pr-24 py-2.5 focus:border-emerald-500 focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => openDirectoryPicker('spawn', workingDirectory)}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 px-2.5 py-1.5 text-xs text-gray-300 bg-gray-800 hover:bg-gray-700 rounded-md transition-colors"
+                  >
+                    Browse
+                  </button>
                 </div>
               </div>
 
@@ -617,6 +686,116 @@ export function AgentPanel() {
               >
                 <Play size={14} />
                 {creating ? 'Spawning...' : 'Spawn Agent'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {directoryPicker && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setDirectoryPicker(null)} />
+          <div className="relative bg-gray-800 border border-gray-700 rounded-2xl shadow-2xl shadow-black/60 w-full max-w-xl mx-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between p-5 border-b border-gray-700/50">
+              <div>
+                <h3 className="text-base font-semibold text-gray-200">Choose Folder</h3>
+                <p className="text-xs text-gray-500 mt-1">
+                  Select the working directory CAO should launch from.
+                </p>
+              </div>
+              <button
+                onClick={() => setDirectoryPicker(null)}
+                className="p-1.5 text-gray-500 hover:text-gray-300 transition-colors rounded-lg hover:bg-gray-700/50"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-hidden flex-1 flex flex-col">
+              <div>
+                <label className="block text-xs text-gray-500 mb-1">Path</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={directoryPicker.path}
+                    onChange={e => setDirectoryPicker(prev => prev ? ({ ...prev, path: e.target.value }) : prev)}
+                    onKeyDown={e => e.key === 'Enter' && loadDirectories(directoryPicker.path)}
+                    className="flex-1 min-w-0 bg-gray-900 border border-gray-700 text-gray-200 text-sm font-mono rounded-lg px-3 py-2.5 focus:border-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => loadDirectories(directoryPicker.path)}
+                    disabled={directoryPicker.loading}
+                    className="px-3 py-2 text-sm text-gray-200 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 rounded-lg transition-colors"
+                  >
+                    Go
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => loadDirectories(undefined)}
+                  disabled={directoryPicker.loading}
+                  className="px-3 py-1.5 text-xs text-gray-300 bg-gray-900/70 border border-gray-700/60 hover:bg-gray-800 rounded-lg disabled:opacity-40 transition-colors"
+                >
+                  Home
+                </button>
+                {directoryPicker.parent && (
+                  <button
+                    type="button"
+                    onClick={() => loadDirectories(directoryPicker.parent || undefined)}
+                    disabled={directoryPicker.loading}
+                    className="px-3 py-1.5 text-xs text-gray-300 bg-gray-900/70 border border-gray-700/60 hover:bg-gray-800 rounded-lg disabled:opacity-40 transition-colors"
+                  >
+                    Up
+                  </button>
+                )}
+              </div>
+
+              <div className="min-h-64 max-h-80 overflow-y-auto rounded-xl border border-gray-700/50 bg-gray-900/50">
+                {directoryPicker.loading ? (
+                  <div className="p-4 text-sm text-gray-500">Loading folders...</div>
+                ) : directoryPicker.error ? (
+                  <div className="p-4 text-sm text-rose-300">{directoryPicker.error}</div>
+                ) : directoryPicker.entries.length === 0 ? (
+                  <div className="p-4 text-sm text-gray-500">No child folders found.</div>
+                ) : (
+                  <div className="divide-y divide-gray-800">
+                    {directoryPicker.entries.map(entry => (
+                      <button
+                        key={entry.path}
+                        type="button"
+                        onClick={() => loadDirectories(entry.path)}
+                        className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-gray-800/80 transition-colors"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <FolderOpen size={14} className="text-gray-500 shrink-0" />
+                          <span className="truncate text-sm text-gray-200">{entry.name}</span>
+                        </span>
+                        <ChevronRight size={14} className="text-gray-600 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 p-5 border-t border-gray-700/50">
+              <button
+                onClick={() => setDirectoryPicker(null)}
+                className="px-4 py-2 text-sm text-gray-400 hover:text-gray-200 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={applyDirectoryPicker}
+                disabled={!directoryPicker.path || directoryPicker.loading || !!directoryPicker.error}
+                className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-sm font-medium px-5 py-2.5 rounded-lg transition-colors"
+              >
+                <FolderOpen size={14} />
+                Use Folder
               </button>
             </div>
           </div>

@@ -85,6 +85,17 @@ describe('API wrapper', () => {
     )
   })
 
+  it('listDirectories encodes the requested path', async () => {
+    const listing = { path: '/Users/me/My Project', parent: '/Users/me', entries: [] }
+    mockResponse(listing)
+    const result = await api.listDirectories('/Users/me/My Project')
+    expect(result).toEqual(listing)
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/filesystem/directories?path=%2FUsers%2Fme%2FMy%20Project',
+      expect.any(Object)
+    )
+  })
+
   it('deleteSession sends DELETE', async () => {
     mockResponse({ success: true, deleted: [], errors: [] })
     await api.deleteSession('s1')

@@ -132,6 +132,21 @@ class WorkingDirectoryResponse(BaseModel):
     )
 
 
+class DirectoryEntry(BaseModel):
+    """Directory entry used by the local folder picker."""
+
+    name: str
+    path: str
+
+
+class DirectoryListingResponse(BaseModel):
+    """Response model for browsing local directories."""
+
+    path: str
+    parent: Optional[str]
+    entries: List[DirectoryEntry]
+
+
 class InstallAgentProfileRequest(BaseModel):
     """Request body for installing an agent profile.
 
@@ -378,6 +393,53 @@ async def set_agent_dirs_endpoint(body: AgentDirsUpdate) -> Dict:
         "agent_dirs": result_dirs or {},
         "extra_dirs": result_extra or get_extra_agent_dirs(),
     }
+
+
+@app.get("/filesystem/directories", response_model=DirectoryListingResponse)
+async def list_directories(path: Optional[str] = None) -> DirectoryListingResponse:
+    """List local child directories for the Web UI folder picker."""
+    requested = Path(path).expanduser() if path else Path.home()
+    try:
+        current = requested.resolve()
+    except OSError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid directory path: {str(e)}",
+        )
+
+    if not current.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Directory not found: {current}",
+        )
+    if not current.is_dir():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Path is not a directory: {current}",
+        )
+
+    entries: List[DirectoryEntry] = []
+    try:
+        for child in current.iterdir():
+            # Avoid surfacing hidden config/credential directories in the picker.
+            if child.name.startswith("."):
+                continue
+            try:
+                if child.is_dir():
+                    entries.append(
+                        DirectoryEntry(name=child.name, path=str(child.resolve()))
+                    )
+            except OSError:
+                continue
+    except PermissionError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Permission denied: {current}",
+        )
+
+    entries.sort(key=lambda item: item.name.lower())
+    parent = None if current.parent == current else str(current.parent)
+    return DirectoryListingResponse(path=str(current), parent=parent, entries=entries)
 
 
 @app.get("/skills/{name}", response_model=SkillContentResponse)
